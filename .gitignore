@@ -1,0 +1,19 @@
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Virtual environments
+venv/
+.venv/
+**/venv/
+**/.venv/
+
+# Dataset - not required for normal model inference
+kidney_dataset_4000/
+
+# Private environment variables
+.env
+
+# Temporary uploaded images
+uploads/*

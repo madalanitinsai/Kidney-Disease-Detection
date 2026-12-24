@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080909">
+  <title>KidneyScan | CT Classifier</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="KidneyScan home">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>KIDNEYSCAN</span>
+      </a>
+      <nav class="top-nav" aria-label="Main navigation">
+        <button class="nav-button is-active" type="button" data-target="results">Dashboard</button>
+        <button class="nav-button" type="button" data-target="scan-panel">CT Analysis</button>
+      </nav>
+    </header>
+
+    <main class="dashboard">
+      <section class="scan-panel panel" id="scan-panel" aria-labelledby="scan-title">
+        <div class="scan-heading">
+          <p>Evaluate Your</p>
+          <h1 id="scan-title">Kidney CT Scan<span class="accent-dot">.</span></h1>
+        </div>
+        <div class="scan-stage" id="drop-zone">
+          <input id="image-input" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" hidden>
+          <div class="empty-upload" id="empty-upload">
+            <div class="upload-icon" aria-hidden="true">
+              <svg viewBox="0 0 48 48" fill="none">
+                <path d="M24 32V10m0 0-8 8m8-8 8 8M10 29v8a3 3 0 0 0 3 3h22a3 3 0 0 0 3-3v-8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <strong>Drop a CT image here</strong>
+            <span>JPG, JPEG, or PNG · up to 16 MB</span>
+            <button class="browse-button" id="browse-button" type="button">Browse files</button>
+          </div>
+          <img class="image-preview" id="image-preview" alt="Selected kidney CT scan preview" hidden>
+          <div class="scan-overlay" id="scan-overlay" hidden>
+            <span class="scan-corner corner-tl"></span><span class="scan-corner corner-tr"></span>
+            <span class="scan-corner corner-bl"></span><span class="scan-corner corner-br"></span>
+            <span class="scan-focus" aria-hidden="true"><i></i></span>
+          </div>
+          <div class="image-meta" id="image-meta" hidden></div>
+          <div class="drop-hint" id="drop-hint" aria-hidden="true">Drop image to upload</div>
+        </div>
+        <div class="scan-actions">
+          <span class="upload-status" id="upload-status" role="status">No scan selected</span>
+          <div class="action-buttons">
+            <button class="button button-quiet" id="reset-button" type="button">Reset</button>
+            <button class="button button-primary" id="predict-button" type="button" disabled>
+              <span class="button-label">Analyze scan</span>
+              <span class="spinner" aria-hidden="true" hidden></span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="results-column" id="results" aria-labelledby="results-title">
+        <h2 class="section-title" id="results-title">Predicted Class</h2>
+        <article class="result-card panel" aria-live="polite">
+          <div class="result-content" id="result-content" hidden>
+            <div>
+              <p class="eyebrow">KIDNEY CT RESULT</p>
+              <h3 id="predicted-class">—</h3>
+            </div>
+            <div class="confidence-block">
+              <p class="eyebrow">CONFIDENCE</p>
+              <strong id="confidence">—</strong>
+            </div>
+            <div class="confidence-track"><span id="confidence-bar"></span></div>
+          </div>
+          <div class="result-empty" id="result-empty">
+            <span class="result-empty-mark" aria-hidden="true">↗</span>
+            <strong>Your analysis will appear here</strong>
+            <span>Upload a scan and select Analyze scan to begin.</span>
+          </div>
+        </article>
+
+        <h2 class="section-title other-title">Other Classes</h2>
+        <div class="class-grid" id="class-grid" aria-live="polite">
+          <article class="class-card panel" data-class="Cyst" hidden><span>Cyst</span><strong>—</strong><div class="mini-track"><i></i></div></article>
+          <article class="class-card panel" data-class="Normal" hidden><span>Normal</span><strong>—</strong><div class="mini-track"><i></i></div></article>
+          <article class="class-card panel" data-class="Stone" hidden><span>Stone</span><strong>—</strong><div class="mini-track"><i></i></div></article>
+          <article class="class-card panel" data-class="Tumor" hidden><span>Tumor</span><strong>—</strong><div class="mini-track"><i></i></div></article>
+        </div>
+
+        <article class="probability-card panel" aria-labelledby="probability-title">
+          <h2 id="probability-title">Probability summary</h2>
+          <div class="probability-list" id="probability-list">
+            <p class="probability-empty">Class probabilities will appear after analysis.</p>
+          </div>
+        </article>
+        <p class="disclaimer">For educational use only. Not a medical diagnosis or a substitute for professional evaluation.</p>
+      </section>
+    </main>
+  </div>
+  <script src="{{ url_for('static', filename='js/script.js') }}" defer></script>
+</body>
+</html>
