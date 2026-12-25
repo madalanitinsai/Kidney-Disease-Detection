@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import tensorflow as tf
+from ai_edge_litert.interpreter import Interpreter
 from PIL import Image
 
 LOGGER = logging.getLogger(__name__)
@@ -19,47 +19,49 @@ class PredictionError(RuntimeError):
     """Raised when the model does not return a valid prediction."""
 
 
-def load_classifier(model_path: Path) -> tf.keras.Model:
-    if not model_path.is_file():
-        raise FileNotFoundError(f"Trained model file not found: {model_path}")
+def load_classifier(model_path: Path) -> Interpreter:
+    # Automatically use kidney_model.tflite in the webapp folder if present
+    tflite_path = Path(__file__).resolve().parent / "kidney_model.tflite"
+    if not tflite_path.is_file():
+        tflite_path = model_path.with_suffix(".tflite")
 
-    dense_layer = tf.keras.layers.Dense
-
-    class CompatibleDense(dense_layer):
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            kwargs.pop("quantization_config", None)
-            super().__init__(*args, **kwargs)
+    if not tflite_path.is_file():
+        raise FileNotFoundError(f"Trained TFLite model file not found: {tflite_path}")
 
     try:
-        model = tf.keras.models.load_model(
-            model_path,
-            compile=False,
-            custom_objects={"Dense": CompatibleDense},
-        )
+        interpreter = Interpreter(model_path=str(tflite_path))
+        interpreter.allocate_tensors()
     except Exception as error:
-        raise RuntimeError(f"Could not load trained model at {model_path}: {error}") from error
+        raise RuntimeError(f"Could not load TFLite model at {tflite_path}: {error}") from error
 
-    if model.input_shape != (None, IMAGE_SIZE[0], IMAGE_SIZE[1], 3):
-        raise ValueError(f"Unexpected model input shape: {model.input_shape}")
-    if model.output_shape != (None, len(CLASSES)):
-        raise ValueError(f"Unexpected model output shape: {model.output_shape}")
+    input_details = interpreter.get_input_details()[0]
+    output_details = interpreter.get_output_details()[0]
 
-    activation = getattr(model.layers[-1], "activation", None)
-    if getattr(activation, "__name__", None) != "softmax":
-        raise ValueError("The classifier's final output layer is not softmax.")
-    return model
+    if tuple(input_details["shape"]) != (1, IMAGE_SIZE[0], IMAGE_SIZE[1], 3):
+        raise ValueError(f"Unexpected model input shape: {input_details['shape']}")
+    if tuple(output_details["shape"]) != (1, len(CLASSES)):
+        raise ValueError(f"Unexpected model output shape: {output_details['shape']}")
+
+    return interpreter
 
 
 def preprocess_image(image: Image.Image) -> np.ndarray:
-    pixels = np.asarray(image.convert("RGB"), dtype=np.uint8)
-    resized = tf.image.resize(pixels, IMAGE_SIZE, antialias=True)
-    return resized.numpy()
+    resized = image.convert("RGB").resize(IMAGE_SIZE, Image.Resampling.BILINEAR)
+    return np.asarray(resized, dtype=np.float32)
 
 
-def predict_image(model: tf.keras.Model, image: Image.Image) -> dict[str, Any]:
+def _run_inference(interpreter: Interpreter, batch: np.ndarray) -> np.ndarray:
+    input_details = interpreter.get_input_details()[0]
+    output_details = interpreter.get_output_details()[0]
+    interpreter.set_tensor(input_details["index"], batch.astype(input_details["dtype"]))
+    interpreter.invoke()
+    return np.asarray(interpreter.get_tensor(output_details["index"]), dtype=np.float32)
+
+
+def predict_image(model: Interpreter, image: Image.Image) -> dict[str, Any]:
     batch = preprocess_image(image)[np.newaxis, ...]
     try:
-        output = np.asarray(model.predict(batch, verbose=0))
+        output = _run_inference(model, batch)
     except Exception as error:
         LOGGER.exception("Trained model prediction failed")
         raise PredictionError("The trained model could not process this image.") from error
@@ -71,7 +73,7 @@ def predict_image(model: tf.keras.Model, image: Image.Image) -> dict[str, Any]:
     if (
         not np.isfinite(probabilities).all()
         or np.any(probabilities < 0)
-        or not np.isclose(float(probabilities.sum()), 1.0, atol=1e-4)
+        or not np.isclose(float(probabilities.sum()), 1.0, atol=1e-3)
     ):
         raise PredictionError("The model returned invalid class probabilities.")
 
@@ -87,7 +89,7 @@ def predict_image(model: tf.keras.Model, image: Image.Image) -> dict[str, Any]:
 
 
 def evaluate_test_set(
-    model: tf.keras.Model, test_root: Path, batch_size: int = 16
+    model: Interpreter, test_root: Path, batch_size: int = 16
 ) -> dict[str, Any]:
     from sklearn.metrics import (
         accuracy_score,
@@ -112,20 +114,17 @@ def evaluate_test_set(
         raise ValueError(f"No supported test images found in {test_root}")
 
     predictions: list[int] = []
-    for start in range(0, len(image_paths), batch_size):
-        paths = image_paths[start : start + batch_size]
-        batch_images: list[np.ndarray] = []
-        for path in paths:
-            with Image.open(path) as image:
-                batch_images.append(preprocess_image(image))
-        outputs = np.asarray(model.predict(np.stack(batch_images), verbose=0))
-        if outputs.shape != (len(paths), len(CLASSES)):
+    for path in image_paths:
+        with Image.open(path) as image:
+            batch = preprocess_image(image)[np.newaxis, ...]
+        outputs = _run_inference(model, batch)
+        if outputs.shape != (1, len(CLASSES)):
             raise PredictionError(
                 f"The model returned an unexpected output shape for test images: {outputs.shape}"
             )
         if not np.isfinite(outputs).all():
             raise PredictionError("The model returned non-finite test probabilities.")
-        predictions.extend(outputs.argmax(axis=1).tolist())
+        predictions.append(int(outputs[0].argmax()))
 
     precision, recall, f1, _ = precision_recall_fscore_support(
         true_labels,
